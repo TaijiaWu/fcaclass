@@ -2,6 +2,8 @@ import random
 import torch
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
+import numpy as np
+from scipy.fftpack import fft
 
 
 class GLiClassDataset(Dataset):
@@ -12,7 +14,8 @@ class GLiClassDataset(Dataset):
                             get_negatives = False,
                             max_labels = 50,
                             labels_tokenizer=None,
-                            shuffle_labels = True):
+                            shuffle_labels = True,
+                            use_fft = False):
         self.tokenizer = tokenizer
         self.labels_tokenizer = labels_tokenizer
         self.max_length = max_length
@@ -24,6 +27,7 @@ class GLiClassDataset(Dataset):
         self.get_negatives = get_negatives
         self.max_labels = max_labels
         self.shuffle_labels = shuffle_labels
+        self.use_fft = use_fft
         print('Total labels: ', len(self.dataset_labels))
 
     def collect_dataset_labels(self):
@@ -31,6 +35,34 @@ class GLiClassDataset(Dataset):
         for example in self._data:
             dataset_labels.update(set(example['all_labels']))
         return dataset_labels
+    
+    def apply_fft(self, labels_tensor):
+        """
+        对标签向量应用FFT变换
+        Args:
+            labels_tensor: 原始标签张量 (通常是0/1向量)
+        Returns:
+            FFT变换后的张量 (取幅度谱)
+        """
+        if not self.use_fft:
+            return labels_tensor
+            
+        # 转换为numpy数组进行FFT
+        labels_array = labels_tensor.numpy().astype(np.float64)
+        
+        # 应用FFT变换
+        fft_result = fft(labels_array)
+        
+        # 取幅度谱 (实际应用中可能需要调整)
+        magnitude_spectrum = np.abs(fft_result)
+        
+        # 归一化处理
+        if magnitude_spectrum.max() > 0:
+            magnitude_spectrum = magnitude_spectrum / magnitude_spectrum.max()
+        
+        # 转换回torch张量
+        return torch.tensor(magnitude_spectrum, dtype=torch.float32)
+    
     ####change
     def prepare_labels(self, example, label2idx, problem_type):
         if problem_type == 'single_label_classification':
@@ -42,7 +74,13 @@ class GLiClassDataset(Dataset):
                 labels = [1. if label in example['true_labels'] else 0. for label in example['all_labels']]
         else:
             raise NotImplementedError(f"{problem_type} is not implemented.")
-        return torch.tensor(labels)
+        
+        labels_tensor = torch.tensor(labels)
+        
+        # 应用FFT变换（如果启用）
+        labels_tensor = self.apply_fft(labels_tensor)
+        
+        return labels_tensor
 
     def prepare_prompt(self, example):
         prompt_texts = []
@@ -65,9 +103,9 @@ class GLiClassDataset(Dataset):
             random.shuffle(example['all_labels'])
         input_text = self.prepare_prompt(example)
         if self.prompt_first:
-            input_text = ''.join(input_text)+str(example['text'])
+            input_text = ''.join(input_text)+str(example['input'])
         else:
-            input_text = str(example['text'])+''.join(input_text)
+            input_text = str(example['input'])+''.join(input_text)
         label2idx = {label: idx for idx, label in enumerate(example['all_labels'])}
 
         tokenized_inputs = self.tokenize(input_text)
@@ -75,7 +113,7 @@ class GLiClassDataset(Dataset):
         tokenized_inputs['labels'] = self.prepare_labels(example, label2idx, self.problem_type)
 
         tokenized_inputs['labels_text'] =  example['all_labels']
-        tokenized_inputs['input_texts'] = example['text']
+        tokenized_inputs['input_texts'] = example['input']
         return tokenized_inputs
 
     def tokenize_and_prepare_labels_for_encoder_decoder(self, example):
@@ -86,7 +124,7 @@ class GLiClassDataset(Dataset):
 
         label2idx = {label: idx for idx, label in enumerate(example['all_labels'])}
 
-        tokenized_inputs = self.tokenize(example['text'])
+        tokenized_inputs = self.tokenize(example['input'])
         tokenized_classes = self.tokenize(class_texts)
         tokenized_inputs["class_input_ids"] = tokenized_classes["input_ids"]
         tokenized_inputs["class_attention_mask"] = tokenized_classes["attention_mask"]   
@@ -104,7 +142,7 @@ class GLiClassDataset(Dataset):
             prompt_texts.append('<<SEP>>')
             return ''.join(prompt_texts)
 
-        input_text = example['text']
+        input_text = example['input']
         class_texts = example['all_labels']
 
         if self.architecture_type == 'bi-encoder-fused':

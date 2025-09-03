@@ -67,7 +67,7 @@ def compute_metrics(p):
         raise NotImplementedError(f"{args.problem_type} is not implemented.")
 
 def main(args):
-    device = torch.device('cuda:0') if torch.cuda.is_available else torch.device('cpu')
+    device = torch.device('cuda:0') if torch.cuda.is_available() else torch.device('cpu')
 
     if args.model_name is not None:
         model = GLiClassModel.from_pretrained(args.model_name, focal_loss_alpha=args.focal_loss_alpha,

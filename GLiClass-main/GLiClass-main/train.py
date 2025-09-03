@@ -44,7 +44,7 @@ def compute_metrics(p):
         raise NotImplementedError(f"{args.problem_type} is not implemented.")
 
 def main(args):
-    device = torch.device('cuda:0') if torch.cuda.is_available else torch.device('cpu')
+    device = torch.device('cuda:0') if torch.cuda.is_available() else torch.device('cpu')
 
     if args.model_name is not None:
         model = GLiClassModel.from_pretrained(args.model_name, focal_loss_alpha=args.focal_loss_alpha,
@@ -112,10 +112,12 @@ def main(args):
 
     train_dataset = GLiClassDataset(train_data, tokenizer, args.max_length, 
                                     args.problem_type, args.architecture_type, 
-                                    args.prompt_first, labels_tokenizer=labels_tokenizer)
+                                    args.prompt_first, labels_tokenizer=labels_tokenizer,
+                                    use_fft=args.use_fft)
     test_dataset = GLiClassDataset(test_data, tokenizer, args.max_length, args.problem_type, 
                                         args.architecture_type, args.prompt_first,
-                                        labels_tokenizer = labels_tokenizer)
+                                        labels_tokenizer = labels_tokenizer,
+                                        use_fft=args.use_fft)
 
     data_collator = DataCollatorWithPadding(device=device)
 
@@ -187,6 +189,7 @@ if __name__ == '__main__':
     parser.add_argument('--save_total_limit', type=int, default=3)
     parser.add_argument('--num_workers', type=int, default=12)
     parser.add_argument('--fp16', type=bool, default=False)
+    parser.add_argument('--use_fft', action='store_true', help='Enable FFT transformation for labels')
     args = parser.parse_args()
 
     main(args)
